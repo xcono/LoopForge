@@ -19,6 +19,10 @@ export default defineConfig({
     proxy: {
       "/api": api,
       "/mcp": api,
+      // Language preference and translation layer shared with the main app.
+      "/boot.js": api,
+      "/i18n.js": api,
+      "/i18n-en.js": api,
       // Workspace IDE tab embeds the platform's vscode-web workbench.
       "/vscode.html": api,
       "/vscode.js": api,

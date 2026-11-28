@@ -88,10 +88,12 @@
   const dict = window.LF_I18N_EN || {};
   const HAN = /[\u3400-\u9fff\u300c\u300d\uff0c\u3002\uff1a\uff08\uff09\u3001\uff1b\uff01\uff1f]/;
   const SKIP = new Set(['SCRIPT', 'STYLE', 'TEXTAREA', 'CODE', 'PRE', 'NOSCRIPT']);
-  const SKIP_SEL = '[data-i18n-skip],.monaco-editor,.xterm,.log-line,.run-log,.markdown-body,[contenteditable="true"]';
+  const SKIP_SEL = '[data-i18n-skip],.monaco-editor,.xterm,.log-line,.run-log,.markdown-body,.markdown,.code-block,[contenteditable="true"]';
   // User-authored text only gets whole-string dictionary hits, never fragment
   // rewrites, so a sentence typed by a person is not turned into mixed prose.
-  const DATA_SEL = '[data-i18n-data],.ai-user-bubble,.ai-think-body,.collab-process-body,.collab-list-item,.issue-title-cell b,#issueDetailTitle,.detail-desc,.comment-row p';
+  const DATA_SEL = '[data-i18n-data],.ai-user-bubble,.ai-think-body,.collab-process-body,.collab-list-item,.issue-title-cell b,#issueDetailTitle,.detail-desc,.comment-row p,.user-bubble,.queued-message-text,.session-link > span:first-child,.session-project-tag:not(.session-source-tag)';
+  // Elements whose own attributes mix user text with status copy ("<title> · <status>").
+  const DATA_SELF = '.session-link';
   const ATTRS = ['placeholder', 'title', 'aria-label', 'data-tip', 'data-tooltip'];
   const escape = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const fragments = Object.keys(dict).filter(k => k.length > 1).sort((a, b) => b.length - a.length);
@@ -100,7 +102,7 @@
   const sentenceRE = sentences.length ? new RegExp(sentences.map(escape).join('|'), 'g') : null;
   const punct = [[/，/g, ', '], [/。/g, '. '], [/：/g, ': '], [/；/g, '; '], [/、/g, ', '], [/！/g, '! '], [/？/g, '? '], [/（/g, ' ('], [/）/g, ') '], [/「|」/g, '"'], [/『|』/g, '"']];
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const UNITS = {次: ['time', 'times'], 步: ['step', 'steps'], 个: ['', ''], 台: ['', ''], 条: ['', '']};
+  const UNITS = {次: ['time', 'times'], 步: ['step', 'steps'], 个: ['', ''], 台: ['', ''], 条: ['', ''], 单: ['requirement', 'requirements']};
   const patterns = [
     [/第\s*(\d+)\s*(?:阶段|Stage)/g, 'Stage $1'],
     [/第\s*(\d+)\s*(?:轮|Round)/g, 'Round $1'],
@@ -110,7 +112,12 @@
     [/(^|[^\d])(\d{1,2})月(?![\u3400-\u9fff])/g, (_, pre, m) => pre + (MONTHS[m - 1] || m)],
     [/共\s*(\d+)\s*(?=[A-Za-z])/g, '$1 '],
     [/(\d{4}-\d{2}-\d{2})\s*至\s*(\d{4}-\d{2}-\d{2})/g, '$1 – $2'],
-    [/(\d+(?:\.\d+)?)\s*(次|步|个|台|条)(?![\u3400-\u9fff])/g, (_, n, u) => {
+    [/共\s*(\d+)\s*$/g, 'Total $1'],
+    [/在\s*(.+?)\s*(?:上执行|Run on)/g, 'Run on $1'],
+    [/ 占 (?=\d)/g, ' accounts for '],
+    [/每\s*(\d+)\s*次(?![\u3400-\u9fff])/g, 'Every $1 runs'],
+    [/(\d+)\s*分(?![\u3400-\u9fff])/g, '$1 pts'],
+    [/(\d+(?:\.\d+)?)\s*(次|步|个|台|条|单)(?![\u3400-\u9fff])/g, (_, n, u) => {
       const word = UNITS[u][Number(n) === 1 ? 0 : 1];
       return word ? `${n} ${word}` : n;
     }],
@@ -119,7 +126,11 @@
 
   function translateExact(text) {
     const trimmed = text && text.trim();
-    return trimmed && Object.prototype.hasOwnProperty.call(dict, trimmed) ? text.replace(trimmed, dict[trimmed]) : text;
+    if (!trimmed) return text;
+    if (Object.prototype.hasOwnProperty.call(dict, trimmed)) return text.replace(trimmed, dict[trimmed]);
+    // "<user text> · <status>": translate only the parts that are whole dictionary entries.
+    if (!trimmed.includes(' · ')) return text;
+    return text.split(' · ').map(part => (Object.prototype.hasOwnProperty.call(dict, part.trim()) ? part.replace(part.trim(), dict[part.trim()]) : part)).join(' · ');
   }
 
   function translate(text) {
@@ -161,7 +172,7 @@
     for (const name of ATTRS) {
       const value = el.getAttribute && el.getAttribute(name);
       if (value && HAN.test(value)) {
-        const next = el.closest(DATA_SEL) ? translateExact(value) : translate(value);
+        const next = el.closest(DATA_SEL) || (el.matches && el.matches(DATA_SELF)) ? translateExact(value) : translate(value);
         if (next !== value) el.setAttribute(name, next);
       }
     }
